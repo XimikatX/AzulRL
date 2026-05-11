@@ -1,0 +1,14 @@
+[build-system]
+requires = ["scikit-build-core", "pybind11"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "azul-engine"
+version = "0.1.0"
+dependencies = ["numpy"]
+
+[tool.scikit-build]
+build-dir = "build"
+
+[tool.scikit-build.editable]
+rebuild = true
