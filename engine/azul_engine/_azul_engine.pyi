@@ -2,7 +2,7 @@ import enum
 import numpy as np
 from typing import List, Dict, Optional
 
-# Константы, экспортированные через m.attr
+
 NUM_COLORS: int
 WALL_SIZE: int
 NUM_FACTORIES: int
@@ -18,6 +18,9 @@ class TileColor(enum.IntEnum):
     BLACK: int
     WHITE: int
     STARTING_PLAYER_MARKER: int
+
+
+REGULAR_COLORS: List[TileColor]
 
 
 class TileGroup:
@@ -53,13 +56,18 @@ class PlayerBoard:
 
 
 class AzulState:
-    def __init__(self, num_players: int, seed: int) -> None: ...
+    def __init__(self, num_players: int, seed: Optional[int] = None) -> None: ...
 
     def reset(self, seed: Optional[int] = None) -> None: ...
 
     def apply_action(self, action: int) -> None: ...
 
     def legal_actions(self, player_id: int) -> List[int]: ...
+
+    @property
+    def observation_size(self) -> int: ...
+
+    def observe(self, player, array: np.ndarray) -> None: ...
 
     def is_chance_node(self) -> bool: ...
 
@@ -88,3 +96,9 @@ class AzulState:
 
     @property
     def player_boards(self) -> List[PlayerBoard]: ...
+
+
+class MCTSAgent:
+    def __init__(self, num_rollouts: int, uct_c: float) -> None: ...
+
+    def search(self, state: AzulState, num_simulations: int) -> int: ...

@@ -8,7 +8,7 @@ version = "0.1.0"
 dependencies = ["numpy"]
 
 [tool.scikit-build]
-build-dir = "build"
+build-dir = "scikit-build"
 
 [tool.scikit-build.editable]
 rebuild = true

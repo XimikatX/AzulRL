@@ -1,0 +1,13 @@
+# --- C++ Build System & Bindings ---
+# Required for compiling your Azul engine via pyproject.toml
+scikit-build-core>=0.8.0
+pybind11>=2.11.0
+numpy>=1.26.0
+
+# --- Web Framework & ASGI Server ---
+Django>=4.2
+# Daphne is the official ASGI server required to run Django Channels
+daphne>=4.0.0
+
+# --- WebSockets ---
+channels>=4.0.0

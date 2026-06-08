@@ -1,7 +1,10 @@
 #ifndef AZUL_PROJECT_AZUL_H
 #define AZUL_PROJECT_AZUL_H
 
+#include <pcg32.h>
+
 #include <random>
+#include <span>
 #include <vector>
 
 enum class TileColor : int8_t {
@@ -62,7 +65,10 @@ struct PatternLine {
 struct PlayerBoard {
   PlayerBoard();
 
-  bool HasCompleteRow() const;
+  void Reset();
+
+  bool WallHasTileAt(int row, int col) const;
+  int NumCompletedRows() const;
   bool CanPlaceColorInLine(TileColor color, int line_id) const;
 
   TileGroup HandleWallTiling();
@@ -77,12 +83,19 @@ struct PlayerBoard {
 
 class AzulState {
  public:
-  explicit AzulState(int num_players, uint32_t seed);
+  explicit AzulState(int num_players, std::optional<uint64_t> seed = std::nullopt);
   AzulState(const AzulState& other) = default;
 
-  void Reset(std::optional<uint32_t> seed);
+  void SeedRNG(uint64_t seed);
+
+  void Reset(std::optional<uint64_t> seed);
   void ApplyAction(int action);
   std::vector<int> LegalActions(int player) const;
+
+  int ObservationSize() const;
+  void Observe(int player, std::span<float> view) const;
+
+  std::vector<double> Rewards() const;
 
   bool IsChanceNode() const;
   bool IsTerminal() const;
@@ -95,7 +108,9 @@ class AzulState {
   const TileGroup& bag() const { return bag_; }
   const TileGroup& discard() const { return discard_; }
   const std::vector<TileGroup>& tile_sources() const { return tile_sources_; }
-  bool starting_player_marker_claimed() const { return starting_player_marker_claimed_; }
+  bool starting_player_marker_claimed() const {
+    return starting_player_marker_claimed_;
+  }
   const std::vector<PlayerBoard>& player_boards() const {
     return player_boards_;
   }
@@ -103,7 +118,7 @@ class AzulState {
  private:
   void FillFactories();
 
-  std::mt19937 rng_;
+  pcg32 rng_;
   const int num_players_;
 
   int cur_player_ = 0, starting_player_ = 0;

@@ -1,0 +1,162 @@
+{% extends 'game/base.html' %}
+
+{% block css %}
+    <style>
+        /* --- LOBBY UI --- */
+        #lobby-link:hover {
+            text-decoration: underline;
+        }
+
+        #player-list li {
+            padding: 8px;
+            border-bottom: 1px solid #ddd;
+        }
+
+        #player-list li:last-child {
+            border-bottom: none;
+        }
+    </style>
+{% endblock %}
+
+{% block content %}
+    <div class="container">
+        <h1>
+            Lobby <span id="lobby-link" style="cursor: pointer; color: var(--azul-blue)"
+                        title="Click to copy link">{{ lobby_id }}</span>
+        </h1>
+        <h3 id="status-text" style="color: var(--azul-light-blue);">Connecting...</h3>
+
+        <div id="lobby-wrapper" hidden>
+            <div id="controls-wrapper">
+                <input type="text" id="nickname-input" style="margin: 5px" placeholder="Your Nickname">
+                <button id="update-name-btn" class="btn">Update</button>
+                <button id="join-btn" class="btn hidden">Join</button>
+                <button id="leave-btn" class="btn hidden" style="background-color: #d9534f;">Leave</button>
+            </div>
+
+            <hr style="border: 1px solid #eee; margin: 20px 0;">
+            <h3 style="margin-bottom: 10px;">Players (<span id="player-count">0</span>/4)</h3>
+            <ul id="player-list"
+                style="list-style-type: none; text-align: left; background: #f9f9f9; border-radius: 6px; padding: 10px;"></ul>
+            <button id="start-game-btn" class="btn hidden"
+                    style="background-color: #5cb85c; margin-top: 20px; min-width: 40%;">Start Game
+            </button>
+            <button id="enter-game-btn" class="btn hidden" style="margin-top: 20px; min-width: 40%"></button>
+        </div>
+    </div>
+
+    <script>
+        const lobbyId = "{{ lobby_id }}";
+        const wsScheme = window.location.protocol === "https:" ? "wss" : "ws";
+        const socket = new WebSocket(`${wsScheme}://${window.location.host}/ws/game/${lobbyId}/`);
+
+        // DOM Elements
+        const lobbyView = document.getElementById('lobby-view');
+        const statusText = document.getElementById('status-text');
+        const lobbyWrapper = document.getElementById('lobby-wrapper');
+        const controlsWrapper = document.getElementById('controls-wrapper');
+        const nicknameInput = document.getElementById('nickname-input');
+        const playerList = document.getElementById('player-list');
+        const playerCount = document.getElementById('player-count');
+
+        // Buttons
+        const updateNameBtn = document.getElementById('update-name-btn');
+        const joinBtn = document.getElementById('join-btn');
+        const leaveBtn = document.getElementById('leave-btn');
+        const startGameBtn = document.getElementById('start-game-btn');
+        const enterGameBtn = document.getElementById('enter-game-btn');
+
+        let currentGameState = null;
+
+        socket.onclose = function (e) {
+            if (e.code === 4004) {
+                alert("Lobby not found!");
+                window.location.href = "/";
+            }
+        };
+
+        socket.onmessage = function (e) {
+            const type = JSON.parse(e.data).type;
+            const data = JSON.parse(e.data).data;
+
+            if (type === 'notification') {
+                if (data === 'game_started') {
+                    window.location.href = `/play/${lobbyId}`;
+                }
+            } else if (type === 'update') {
+                const lobby = data.lobby_info;
+                updateLobbyUI(lobby);
+            }
+        };
+
+        function updateLobbyUI(lobby) {
+            lobbyWrapper.hidden = false;
+
+            if (document.activeElement !== nicknameInput) {
+                nicknameInput.value = lobby.my_nickname === null ? "" : lobby.my_nickname;
+            }
+
+            playerList.innerHTML = '';
+            lobby.players.forEach(name => {
+                const li = document.createElement('li');
+                li.textContent = name;
+                playerList.appendChild(li);
+            });
+            playerCount.textContent = `${lobby.players.length}`;
+
+            const amIPlaying = lobby.my_nickname !== null;
+
+            if (lobby.status === 'waiting') {
+                statusText.hidden = true
+
+                if (amIPlaying) {
+                    joinBtn.classList.add('hidden');
+                    updateNameBtn.classList.remove('hidden');
+                    leaveBtn.classList.toggle('hidden', lobby.is_my_client_owner);
+                } else {
+                    updateNameBtn.classList.add('hidden');
+                    leaveBtn.classList.add('hidden');
+                    joinBtn.classList.remove('hidden');
+                    joinBtn.disabled = lobby.players.length >= 4;
+                }
+
+                if (lobby.is_my_client_owner) {
+                    startGameBtn.classList.remove('hidden');
+                    startGameBtn.disabled = lobby.players.length < 2;
+                }
+                enterGameBtn.classList.add('hidden');
+            } else if (lobby.status === 'playing') {
+                statusText.hidden = false;
+                statusText.textContent = "Game in Progress";
+
+                controlsWrapper.classList.add('hidden');
+
+                startGameBtn.classList.add('hidden');
+                enterGameBtn.classList.remove('hidden');
+                enterGameBtn.textContent = amIPlaying ? "Rejoin Game" : "Spectate Game";
+            }
+        }
+
+        document.getElementById('lobby-link').addEventListener('click', () => {
+            const inviteLink = window.location.href;
+            navigator.clipboard.writeText(inviteLink)
+        });
+
+        updateNameBtn.addEventListener('click', () => {
+            const nickname = nicknameInput.value.trim();
+            if (nickname) socket.send(JSON.stringify({action: 'change_nickname', new_nickname: nickname}));
+        });
+
+        joinBtn.addEventListener('click', () => {
+            const nickname = nicknameInput.value.trim();
+            socket.send(JSON.stringify({action: 'join_lobby', nickname: nickname}))
+        });
+
+        leaveBtn.addEventListener('click', () => socket.send(JSON.stringify({action: 'leave_lobby'})));
+        startGameBtn.addEventListener('click', () => socket.send(JSON.stringify({action: 'start_game'})));
+
+        enterGameBtn.addEventListener('click', () => {
+            window.location.href = `/play/${lobbyId}`;
+        });
+    </script>
+{% endblock %}

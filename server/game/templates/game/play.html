@@ -1,0 +1,650 @@
+{% extends 'game/base.html' %}
+
+{% load static %}
+{% block css %}
+    <style>
+        /* --- FULLSCREEN GAME BOARD LAYOUT --- */
+        .fullscreen-container {
+            width: 100vw;
+            height: 100vh;
+            display: flex;
+            background-color: var(--bg-color);
+            box-sizing: border-box;
+            padding: 10px;
+            gap: 15px;
+        }
+
+        .play-area {
+            flex: 3;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+            overflow-y: auto;
+        }
+
+        .sidebar {
+            flex: 1;
+            min-width: 250px;
+            max-width: 350px;
+            background: white;
+            border-radius: 8px;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        .sources-view, .boards-view {
+            padding: 0;
+            background: transparent;
+            box-shadow: none;
+        }
+
+        .sources-view {
+            min-height: auto;
+            margin-bottom: 20px;
+        }
+
+        .boards-view {
+            flex-grow: 1;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 20px;
+            justify-content: center;
+            align-items: flex-start;
+        }
+
+        .players-view {
+            border-bottom: 2px solid #eee;
+            padding: 15px;
+        }
+
+        .log-view {
+            flex-grow: 1;
+            overflow-y: auto;
+            background: #fafafa;
+            padding: 15px;
+        }
+
+        .azul-tile {
+            width: 40px;
+            height: 40px;
+            border-radius: 4px;
+            /* border: 0.5px solid #555555; */
+            box-shadow: inset 2px 2px 5px rgba(255, 255, 255, 0.2),
+            inset -1px -1px 4px rgba(0, 0, 0, 0.2);
+            display: inline-block;
+            /* cursor: pointer; */
+            /* transition: transform 0.1s, box-shadow 0.1s; */
+            background-size: cover;
+            background-position: center;
+            background-repeat: no-repeat;
+        }
+
+        .picking-enabled .azul-tile:not(.tile-first-player) {
+            cursor: pointer;
+        }
+
+        .azul-tile.selected {
+            transform: translateY(-4px) scale(1.05);
+            box-shadow: inset 2px 2px 5px rgba(255, 255, 255, 0.2),
+            inset -1px -1px 4px rgba(0, 0, 0, 0.2), 0 10px 20px rgba(0, 0, 0, 0.5);
+            /* border: 2px solid white; */
+            z-index: 10;
+        }
+
+        /*.azul-tile:hover {
+            transform: translateY(-2px) scale(1.05);
+            box-shadow: 2px 4px 8px rgba(0, 0, 0, 0.3);
+        }*/
+
+        /* Solid Colors */
+        .tile-blue {
+            background-image: url("{% static 'game/images/blue.svg' %}");
+        }
+
+        .tile-red {
+            background-image: url("{% static 'game/images/red.svg' %}");
+        }
+
+        .tile-cyan {
+            background-image: url("{% static 'game/images/cyan.svg' %}");
+        }
+
+        .tile-yellow {
+            background-image: url("{% static 'game/images/yellow.svg' %}");
+        }
+
+        .tile-black {
+            background-image: url("{% static 'game/images/black.svg' %}");
+        }
+
+        .tile-first-player {
+            background: url("{% static 'game/images/first-player.svg' %}") #ffffff;
+        }
+
+        .wall-hint, .ghost-tile {
+            opacity: 0.25;
+            box-shadow: none;
+        }
+
+        .factory-circle {
+            width: 128px;
+            height: 128px;
+            border-radius: 50%;
+            background: rgba(255, 255, 255, 0.5);
+            border: 2px dashed #ccc;
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            align-content: center;
+            gap: 5px;
+            padding: 10px;
+            box-sizing: border-box;
+        }
+
+        .center-pool {
+            min-height: 80px;
+            background: rgba(255, 255, 255, 0.5);
+            border: 2px dashed #ccc;
+            border-radius: 12px;
+            padding: 12px;
+            display: grid;
+            grid-template-rows: repeat(2, 40px);
+            grid-auto-flow: column;
+            gap: 5px;
+            justify-content: center;
+            align-content: start;
+            max-width: 100%;
+            overflow-x: auto;
+            transform: scaleY(-1);
+        }
+
+        .center-pool .azul-tile {
+            transform: scaleY(-1);
+        }
+
+        .center-pool-spacer {
+            width: 40px;
+            height: 40px;
+        }
+
+        .factories-wrapper {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 20px;
+            justify-content: center;
+            margin-top: 15px;
+        }
+
+        .player-board {
+            background: white;
+            border-radius: 10px;
+            padding: 15px;
+            box-shadow: 0 6px 16px rgba(0, 0, 0, 0.08);
+            border: 2px solid #e0d8c8;
+            width: max-content;
+            position: relative;
+        }
+
+        .board-nickname {
+            position: absolute;
+            top: 24px;
+            left: 24px;
+            font-size: 14px;
+            font-weight: bold;
+            pointer-events: none;
+        }
+
+        .board-core {
+            display: flex;
+            gap: 20px;
+            align-items: flex-end;
+        }
+
+        /* Pattern Lines */
+        .pattern-lines {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+            align-items: flex-end;
+        }
+
+        .legal-row:hover {
+            cursor: pointer;
+        }
+
+        .illegal-row:hover {
+            cursor: not-allowed;
+        }
+
+        .pattern-row {
+            display: flex;
+            gap: 4px;
+            justify-content: flex-end;
+        }
+
+        /* Wall */
+        .wall-grid {
+            display: grid;
+            grid-template-columns: repeat(5, 40px);
+            grid-template-rows: repeat(5, 40px);
+            gap: 4px;
+            /* background: #e0d8c8; */
+            /* padding: 4px; */
+            border-radius: 6px;
+        }
+
+        /* Floor Line */
+        .floor-line {
+            display: flex;
+            gap: 4px;
+            margin-top: 15px;
+            border-top: 2px dashed #ccc;
+            padding-top: 10px;
+        }
+
+        /* Empty Grid Slots */
+        .board-slot, .ghost-tile {
+            width: 40px;
+            height: 40px;
+            border-radius: 4px;
+            background: #f8f4ef;
+            border: 2px solid #d4c4b2;
+            box-shadow: none;
+            box-sizing: border-box;
+
+            text-align: center;
+            line-height: 40px;
+            color: var(--azul-blue);
+            font-size: 14px;
+            font-weight: bold;
+        }
+
+        #score-list li {
+            padding: 10px;
+            border-bottom: 1px solid #eee;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        #score-list li:last-child {
+            border-bottom: none;
+        }
+    </style>
+{% endblock %}
+
+{% block content %}
+    <div class="fullscreen-container">
+        <div class="play-area">
+            <div style="display: flex; justify-content: center; align-items: center; background: white; padding: 10px 20px; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.05);">
+                <h2 id="turn-indicator" style="margin: 0; color: var(--azul-blue);">Waiting for game to start...</h2>
+            </div>
+            <div class="sources-view" id="sources-container"></div>
+            <div class="boards-view" id="player-boards-container"></div>
+        </div>
+
+        <div class="sidebar">
+            <div class="players-view">
+                <h3 style="margin-top: 0;">Scores</h3>
+                <ul id="score-list" style="list-style: none; padding: 0; margin: 0;">
+                    Loading...
+                </ul>
+            </div>
+
+            <div class="log-view">
+                <h3 style="margin-top: 0;">Game Log</h3>
+                <ul id="game-log-list" style="list-style: none; padding: 0; margin: 0; font-size: 14px;">
+                    <li style="padding: 8px 15px; border-bottom: 1px solid #eee;">
+                        Game started!
+                    </li>
+                </ul>
+            </div>
+
+        </div>
+    </div>
+
+    <script>
+        const lobbyId = "{{ lobby_id }}";
+        const wsScheme = window.location.protocol === "https:" ? "wss" : "ws";
+        const socket = new WebSocket(`${wsScheme}://${window.location.host}/ws/game/${lobbyId}/`);
+
+        let gameState = null;
+
+        socket.onmessage = function (e) {
+            const payload = JSON.parse(e.data);
+            const data = payload.data;
+
+            if (data.game_state) {
+                gameState = data.game_state;
+                clearSelection();
+                document.getElementById('turn-indicator').textContent = gameState.is_my_turn ?
+                    "Your Turn" : `${gameState.current_player_name}'s Turn`;
+                renderGameTable(gameState);
+                renderScoreboard(gameState.players);
+            }
+        };
+
+        socket.onclose = function (e) {
+            if (e.code === 4004) {
+                alert("Lobby not found!");
+                window.location.href = "/";
+            }
+            console.error('Game socket closed unexpectedly');
+        };
+
+        // Helper function to create a tile div
+        function createTile(color, hint = false) {
+            const tile = document.createElement('div');
+            tile.classList.add('azul-tile');
+            tile.classList.add(`tile-${color}`);
+            if (hint) tile.classList.add('wall-hint');
+            return tile;
+        }
+
+        const centerTileOrder = {'first-player': 0, 'blue': 1, 'yellow': 2, 'red': 3, 'black': 4, 'cyan': 5};
+
+        function renderGameTable(gameState) {
+            const sourcesContainer = document.getElementById('sources-container');
+            sourcesContainer.innerHTML = '';
+
+            const centerPoolDiv = document.createElement('div');
+            centerPoolDiv.classList.add('center-pool');
+            if (gameState.center_pool) {
+                const centerPoolTiles = Object.entries(gameState.center_pool)
+                    .flatMap(([color, count]) => Array(count).fill(color));
+                centerPoolTiles.sort((a, b) => (centerTileOrder[b] || 99) - (centerTileOrder[a] || 99));
+
+                console.log(centerPoolTiles)
+
+                let currentColor = null;
+                let currentStreak = 0;
+                centerPoolTiles.forEach(color => {
+                    if (currentColor !== null && color !== currentColor && currentStreak % 2 !== 0) {
+                        const spacer = document.createElement('div');
+                        spacer.classList.add('center-pool-spacer');
+                        centerPoolDiv.appendChild(spacer);
+                    }
+                    if (color !== currentColor) {
+                        currentColor = color;
+                        currentStreak = 1;
+                    } else {
+                        currentStreak++;
+                    }
+                    centerPoolDiv.appendChild(createTile(color))
+                });
+            }
+            sourcesContainer.appendChild(centerPoolDiv);
+            sourcesContainer.classList.toggle('picking-enabled', gameState.is_my_turn);
+
+            const wrapper = document.createElement('div');
+            wrapper.classList.add('factories-wrapper');
+            if (gameState.factories) {
+                gameState.factories.forEach(factory => {
+                    const circle = document.createElement('div');
+                    circle.classList.add('factory-circle');
+                    const factoryTiles = Object.entries(factory).flatMap(([color, count]) => Array(count).fill(color));
+                    factoryTiles.sort((a, b) => factory[b] - factory[a]);
+                    factoryTiles.forEach(color => circle.appendChild(createTile(color)));
+                    wrapper.appendChild(circle);
+                });
+            }
+            sourcesContainer.appendChild(wrapper);
+
+            renderPlayerBoards(gameState.players || []);
+        }
+
+        const wallColorPattern = ["blue", "yellow", "red", "black", "cyan"];
+
+        function renderPlayerBoards(players) {
+            const container = document.getElementById('player-boards-container');
+            container.innerHTML = '';
+
+            players.forEach((player, index) => {
+                const boardDiv = document.createElement('div');
+                boardDiv.classList.add('player-board');
+                if (index === 0) boardDiv.classList.add('my-board');
+
+                const nickname = document.createElement('div');
+                nickname.classList.add('board-nickname');
+                nickname.textContent = player.name || "";
+                boardDiv.appendChild(nickname);
+
+                const coreDiv = document.createElement('div');
+                coreDiv.classList.add('board-core');
+
+                // Pattern Lines
+                const linesDiv = document.createElement('div');
+                linesDiv.classList.add('pattern-lines');
+
+                for (let r = 0; r < 5; r++) {
+                    const rowDiv = document.createElement('div');
+                    rowDiv.classList.add('pattern-row');
+                    const slotsCount = r + 1;
+                    const lineData = player.pattern_lines ? player.pattern_lines[r] : [];
+
+                    for (let c = slotsCount - 1; c >= 0; c--) {
+                        if (lineData && c < lineData.count) {
+                            rowDiv.appendChild(createTile(lineData.color));
+                        } else {
+                            const emptySlot = document.createElement('div');
+                            emptySlot.classList.add('board-slot');
+                            rowDiv.appendChild(emptySlot);
+                        }
+                    }
+                    linesDiv.appendChild(rowDiv);
+                }
+                coreDiv.appendChild(linesDiv);
+
+                // 3. The Wall
+                const wallDiv = document.createElement('div');
+                wallDiv.classList.add('wall-grid');
+
+                for (let r = 0; r < 5; r++) {
+                    for (let c = 0; c < 5; c++) {
+                        const expectedColorIndex = (c - r + 5) % 5;
+                        const expectedColor = wallColorPattern[expectedColorIndex];
+                        const hasTile = player.wall ? player.wall[r][c] : false;
+
+                        wallDiv.appendChild(createTile(expectedColor, !hasTile));
+                    }
+                }
+                coreDiv.appendChild(wallDiv);
+                boardDiv.appendChild(coreDiv);
+
+                // 4. The Floor Line
+                const floorDiv = document.createElement('div');
+                floorDiv.classList.add('floor-line');
+                const penalties = ["-1", "-1", "-2", "-2", "-2", "-3", "-3"];
+
+                for (let i = 0; i < penalties.length; i++) {
+                    if (player.floor_line && i < player.floor_line.length) {
+                        floorDiv.appendChild(createTile(player.floor_line[i]));
+                    } else {
+                        const emptySlot = document.createElement('div');
+                        emptySlot.classList.add('board-slot');
+                        emptySlot.textContent = penalties[i];
+                        floorDiv.appendChild(emptySlot);
+                    }
+                }
+                boardDiv.appendChild(floorDiv);
+                container.appendChild(boardDiv);
+            });
+        }
+
+        function renderScoreboard(players) {
+            const scoreList = document.getElementById('score-list');
+            scoreList.innerHTML = '';
+
+            players.forEach((player, index) => {
+                const li = document.createElement('li');
+
+                // Visually highlight the local player's row
+                if (index === gameState.current_player_index) {
+                    li.style.fontWeight = 'bold';
+                    li.style.backgroundColor = '#f0f8ff'; // A very pale blue background
+                }
+
+                const nameSpan = document.createElement('span');
+                nameSpan.textContent = player.name;
+
+                const scoreSpan = document.createElement('span');
+                scoreSpan.textContent = `${player.score || 0}`;
+                scoreSpan.style.color = 'var(--azul-blue)';
+                scoreSpan.style.fontWeight = 'bold';
+
+                li.appendChild(nameSpan);
+                li.appendChild(scoreSpan);
+                scoreList.appendChild(li);
+            });
+        }
+
+        let currentPick = {
+            active: false,
+            source: null,
+            color: null,
+            count: 0,
+            tiles: []
+        };
+
+        function isLegalDestinationForCurrentPick(rowIndex) {
+            let patternLine = gameState.players[0].pattern_lines[rowIndex];
+            if (patternLine.color !== null && patternLine.color !== currentPick.color) return false;
+            if (patternLine.count === rowIndex + 1) return false;
+            let colIndex = wallColorPattern.indexOf(currentPick.color) + rowIndex;
+            return !gameState.players[0].wall[rowIndex][colIndex];
+        }
+
+        function clearSelection() {
+            currentPick.tiles.forEach(t => t.classList.remove('selected'));
+            document.querySelectorAll('.ghost-tile').forEach(el => {
+                el.classList.remove('azul-tile', `tile-${currentPick.color}`, 'ghost-tile');
+                el.classList.add('board-slot');
+            });
+            document.querySelectorAll('.row-hover-active').forEach(el => el.classList.remove('row-hover-active'));
+            currentPick = {active: false, source: null, color: null, count: 0, tiles: []};
+        }
+
+        document.addEventListener('click', (e) => {
+            if (currentPick.active &&
+                !e.target.closest('.azul-tile') &&
+                !e.target.closest('.pattern-row') &&
+                !e.target.closest('.floor-line')) {
+                clearSelection();
+            }
+        });
+
+        document.getElementById('sources-container').addEventListener('click', function (e) {
+            if (!gameState.is_my_turn) return;
+
+            const clickedTile = e.target.closest('.azul-tile');
+            if (!clickedTile) return;
+
+            if (clickedTile.classList.contains('tile-first-player') ||
+                clickedTile.classList.contains('center-pool-spacer')) return;
+
+            const container = clickedTile.parentElement;
+            const colorClass = Array.from(clickedTile.classList).find(cls => cls.startsWith('tile-'));
+            const color = colorClass.replace('tile-', '');
+
+            let source = null;
+            if (container.classList.contains('factory-circle')) {
+                const allFactories = Array.from(document.querySelectorAll('.factory-circle'));
+                source = `factory_${allFactories.indexOf(container)}`;
+            } else if (container.classList.contains('center-pool')) {
+                source = 'center';
+            }
+
+            if (source) {
+                clearSelection();
+
+                const matchingTiles = Array.from(container.querySelectorAll(`.${colorClass}`));
+                currentPick.active = true;
+                currentPick.source = source;
+                currentPick.color = color;
+                currentPick.count = matchingTiles.length;
+                currentPick.tiles = matchingTiles;
+
+                matchingTiles.forEach(t => t.classList.add('selected'));
+                e.stopPropagation();
+            }
+        });
+
+        document.getElementById('player-boards-container').addEventListener('mouseover', (e) => {
+            if (!currentPick.active) return;
+
+            const targetRow = e.target.closest('.pattern-row') || e.target.closest('.floor-line');
+            if (!targetRow) return;
+
+            const board = e.target.closest('.player-board');
+            if (!board.classList.contains('my-board')) return;
+
+            const floorLine = board.querySelector('.floor-line');
+
+            let availableSlots = [];
+            if (targetRow.classList.contains('pattern-row')) {
+                let rowIndex = Array.from(targetRow.parentElement.children).indexOf(targetRow);
+                if (!isLegalDestinationForCurrentPick(rowIndex)) {
+                    targetRow.classList.add('row-hover-active', 'illegal-row');
+                    return;
+                }
+                availableSlots = Array.of(...targetRow.querySelectorAll('.board-slot')).reverse()
+            }
+            availableSlots.push(...floorLine.querySelectorAll('.board-slot'));
+
+            availableSlots.slice(0, currentPick.count).forEach(slot => {
+                slot.classList.remove('board-slot');
+                slot.classList.add('azul-tile', `tile-${currentPick.color}`, 'ghost-tile');
+            });
+
+            targetRow.classList.add('row-hover-active', 'legal-row');
+        });
+
+        document.getElementById('player-boards-container').addEventListener('mouseout', (e) => {
+            if (!currentPick.active) return;
+
+            const targetRow = e.target.closest('.pattern-row') || e.target.closest('.floor-line');
+            if (targetRow) {
+                targetRow.classList.remove('row-hover-active', 'legal-row', 'illegal-row');
+            }
+
+            const ghostTiles = e.target.closest('.player-board').querySelectorAll('.ghost-tile');
+            ghostTiles.forEach(tile => {
+                tile.classList.remove('azul-tile', `tile-${currentPick.color}`, 'ghost-tile');
+                tile.classList.add('board-slot');
+            });
+        });
+
+        document.getElementById('player-boards-container').addEventListener('click', (e) => {
+            if (!currentPick.active) return;
+
+            const targetRow = e.target.closest('.pattern-row') || e.target.closest('.floor-line');
+            if (!targetRow) return;
+
+            const board = e.target.closest('.player-board');
+            if (!board.classList.contains('my-board')) return;
+
+            let destination = -1;
+            if (targetRow.classList.contains('pattern-row')) {
+                const allRows = Array.from(targetRow.parentElement.children);
+                destination = allRows.indexOf(targetRow);
+                if (!isLegalDestinationForCurrentPick(destination)) return;
+            } else if (targetRow.classList.contains('floor-line')) {
+                destination = 5;
+            }
+
+            const movePayload = {
+                action: 'make_move',
+                source: currentPick.source,
+                color: currentPick.color,
+                destination: destination
+            };
+
+            console.log("Sending move to server:", movePayload);
+
+            socket.send(JSON.stringify(movePayload));
+            clearSelection();
+        });
+    </script>
+{% endblock %}

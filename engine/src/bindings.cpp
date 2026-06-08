@@ -7,6 +7,7 @@
 #include <span>
 
 #include "azul_engine.h"
+#include "mcts.h"
 
 namespace py = pybind11;
 
@@ -53,8 +54,7 @@ PYBIND11_MODULE(_azul_engine, m) {
                                auto r = wall.mutable_unchecked<2>();
                                for (int row = 0; row < kWallSize; ++row) {
                                  for (int col = 0; col < kWallSize; ++col) {
-                                   r(row, col) =
-                                       board.wall_rows[row] & (1 << col);
+                                   r(row, col) = board.WallHasTileAt(row, col);
                                  }
                                }
                                return wall;
@@ -62,12 +62,20 @@ PYBIND11_MODULE(_azul_engine, m) {
       .def_readonly("floor_line", &PlayerBoard::floor_line);
 
   py::class_<AzulState>(m, "AzulState")
-      .def(py::init<int, uint32_t>(), py::arg("num_players"), py::arg("seed"))
+      .def(py::init<int, std::optional<uint64_t>>(), py::arg("num_players"),
+           py::arg("seed") = py::none())
       .def("reset", &AzulState::Reset)
       .def("apply_action", &AzulState::ApplyAction)
       .def("legal_actions", &AzulState::LegalActions)
+      .def_property_readonly("observation_size", &AzulState::ObservationSize)
+      .def("observe",
+           [](const AzulState& state, int player, py::array_t<float>& array) {
+             auto data_ptr = static_cast<float*>(array.request().ptr);
+             state.Observe(player, {data_ptr, data_ptr + array.size()});
+           })
       .def("is_chance_node", &AzulState::IsChanceNode)
       .def("is_terminal", &AzulState::IsTerminal)
+      .def("__copy__", &AzulState::Clone)
       .def_property_readonly("num_players", &AzulState::num_players)
       .def_property_readonly("current_player", &AzulState::current_player)
       .def_property_readonly("bag", &AzulState::bag)
@@ -84,4 +92,9 @@ PYBIND11_MODULE(_azul_engine, m) {
       .def_property_readonly("starting_player_marker_claimed",
                              &AzulState::starting_player_marker_claimed)
       .def_property_readonly("player_boards", &AzulState::player_boards);
+
+  py::class_<MCTSAgent>(m, "MCTSAgent")
+      .def(py::init<int, double>(), py::arg("num_rollouts"), py::arg("uct_c"))
+      .def("search", &MCTSAgent::Search, py::arg("state"),
+           py::arg("num_simulations"));
 }

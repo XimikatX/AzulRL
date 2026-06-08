@@ -1,0 +1,13 @@
+{% extends 'game/base.html' %}
+
+{% block content %}
+    <div class="container">
+        <h1>Play Azul</h1>
+        <p>Click the button to create a new game lobby.</p>
+        <!-- TODO: replace the form with just the button? -->
+        <form method="POST" action="{% url 'index' %}">
+            {% csrf_token %}
+            <button type="submit" class="btn">Create Lobby</button>
+        </form>
+    </div>
+{% endblock %}

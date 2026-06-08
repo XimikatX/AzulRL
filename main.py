@@ -1,8 +1,7 @@
-import time
+#! python3
 import random
 
 from azul_engine import *
-from azul_engine import TileColor
 
 COLOR_TO_CHAR = {
     TileColor.NONE: "?",
@@ -27,7 +26,7 @@ COLOR_TO_ANSI_FILL = {
     TileColor.BLUE: "\033[0;97;44m",
     TileColor.YELLOW: "\033[1;31;103m",
     TileColor.RED: "\033[0;97;101m",
-    TileColor.BLACK: "\033[1;36;40m",
+    TileColor.BLACK: "\033[0;96;40m",
     TileColor.WHITE: "\033[1;36;107m",
     TileColor.STARTING_PLAYER_MARKER: "\033[1;34;107m"
 }
@@ -39,7 +38,7 @@ COLOR_TO_ANSI_OUTLINE = {
     TileColor.RED: "\033[0;91m",
     TileColor.BLACK: "\033[0;90m",
     TileColor.WHITE: "\033[0;97m",
-    TileColor.STARTING_PLAYER_MARKER: ""
+    TileColor.STARTING_PLAYER_MARKER: "\033[0;35m"
 }
 
 
@@ -76,12 +75,18 @@ def print_state(state: AzulState):
 
     for i, factory in enumerate(state.factories, start=1):
         state_str += f"     #{i}: " + format_source(factory) + "\n"
+    state_str += "\n"
 
-    # TODO: This is wrong for chance or terminal player!!
-    player_ids = [(state.current_player + i) % state.num_players for i in range(state.num_players)]
+    player_ids = range(state.num_players)
     boards = state.player_boards
 
-    state_str += "|".join(f" Player {i} ".center(34, "-") for i in player_ids) + "\n"
+    player_titles = []
+    for i in player_ids:
+        if i == state.current_player:
+            player_titles.append(f" \033[1;30;107mPlayer {i}\033[0m ".center(49, "-"))
+        else:
+            player_titles.append(f" Player {i} ".center(34, "-"))
+    state_str += "|".join(player_titles) + "\n"
     state_str += "|".join(f" Score: {boards[i].score}".ljust(34) for i in player_ids) + "\n"
 
     for row in range(5):
@@ -121,8 +126,10 @@ def print_state(state: AzulState):
 
 
 def main():
-    state = AzulState(num_players=2, seed=91)
-    random.seed(91)
+    state = AzulState(num_players=2, seed=43)
+    random.seed(2303)
+
+    mcts_agent = MCTSAgent(num_rollouts=5, uct_c=1.414)
 
     while not state.is_terminal():
         if state.is_chance_node():
@@ -132,10 +139,9 @@ def main():
 
         print_state(state)
 
-        if state.current_player == 0:
-            time.sleep(1)
-            legal_actions = state.legal_actions(state.current_player)
-            state.apply_action(random.choice(legal_actions))
+        if state.current_player == 1:
+            action = mcts_agent.search(state, num_simulations=10000)
+            state.apply_action(action)
             continue
 
         move = input(f"Player {state.current_player} to move: ")

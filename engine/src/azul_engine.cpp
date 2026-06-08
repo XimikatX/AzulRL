@@ -26,9 +26,22 @@ void TileGroup::Clear() { data_ = 0; }
 
 PlayerBoard::PlayerBoard() { floor_line.reserve(kFloorCapacity); }
 
-bool PlayerBoard::HasCompleteRow() const {
-  return std::ranges::find(wall_rows, 0b11111) != wall_rows.end();
+void PlayerBoard::Reset() {
+  score = 0;
+  pattern_lines.fill({TileColor::kNone, 0});
+  wall_rows.fill(0);
+  wall_cols.fill(0);
+  floor_line.clear();
 }
+
+bool PlayerBoard::WallHasTileAt(int row, int col) const {
+  return wall_rows[row] & (1 << col);
+}
+
+int PlayerBoard::NumCompletedRows() const {
+  return std::ranges::count(wall_rows, 0b11111);
+}
+
 bool PlayerBoard::CanPlaceColorInLine(TileColor color, int line_id) const {
   if (line_id == kFloorLineId) return true;
   if (pattern_lines[line_id].count == 0) {
@@ -117,9 +130,7 @@ static constexpr int kCompleteColBonus = 7;
 static constexpr int kCompleteColorBonus = 10;
 
 void PlayerBoard::HandleEndgameScoring() {
-  for (int row = 0; row < kWallSize; ++row) {
-    if (wall_rows[row] == 0b11111) score += kCompleteRowBonus;
-  }
+  score += kCompleteRowBonus * NumCompletedRows();
   for (int col = 0; col < kWallSize; ++col) {
     if (wall_cols[col] == 0b11111) score += kCompleteColBonus;
   }
@@ -133,8 +144,8 @@ void PlayerBoard::HandleEndgameScoring() {
   }
 }
 
-AzulState::AzulState(int num_players, uint32_t seed)
-    : rng_(seed),
+AzulState::AzulState(int num_players, std::optional<uint64_t> seed)
+    : rng_(seed.value_or(std::random_device()())),
       num_players_(num_players),
       num_factories_(2 * num_players + 1),
       tile_sources_(num_factories_ + 1),
@@ -143,12 +154,19 @@ AzulState::AzulState(int num_players, uint32_t seed)
   FillFactories();
 }
 
-void AzulState::Reset(std::optional<uint32_t> seed) {
+void AzulState::SeedRNG(uint64_t seed) {
+  rng_.seed(seed);
+}
+
+void AzulState::Reset(std::optional<uint64_t> seed) {
   if (seed.has_value()) rng_.seed(*seed);
+  cur_player_ = starting_player_ = 0;
   for (auto color : kRegularColors) bag_.SetCount(color, kNumTilesPerColor);
   discard_.Clear();
+  for (TileGroup& source : tile_sources_) source.Clear();
   FillFactories();
   starting_player_marker_claimed_ = false;
+  for (PlayerBoard& board : player_boards_) board.Reset();
 }
 
 struct PlayerMove {
@@ -229,7 +247,10 @@ void AzulState::ApplyAction(int action) {
     for (PlayerBoard& board : player_boards_) {
       discard_.AddGroup(board.HandleWallTiling());
     }
-    if (std::ranges::any_of(player_boards_, &PlayerBoard::HasCompleteRow) ||
+    if (std::ranges::any_of(player_boards_,
+                            [](const PlayerBoard& board) {
+                              return board.NumCompletedRows() > 0;
+                            }) ||
         (bag_.IsEmpty() && discard_.IsEmpty())) {
       for (PlayerBoard& board : player_boards_) board.HandleEndgameScoring();
       cur_player_ = kTerminalPlayerId;
@@ -260,6 +281,88 @@ std::vector<int> AzulState::LegalActions(int player) const {
   return legal_actions;
 }
 
+int AzulState::ObservationSize() const {
+  return (1 + num_factories_) * kNumRegularColors + 1 +
+         num_players_ * (1 + kNumPatternLines * (kNumRegularColors + 1) +
+                         kWallSize * kWallSize + 2 * kWallSize + 2) +
+         kNumRegularColors;
+}
+
+void AzulState::Observe(int player, std::span<float> view) const {
+  auto it = view.begin();
+  for (const TileColor& color : kRegularColors) {
+    *it++ = static_cast<float>(tile_sources_[0].GetCount(color)) /
+            kNumTilesPerColor;
+  }
+  for (int i = 0; i < num_factories_; ++i) {
+    for (const TileColor& color : kRegularColors) {
+      *it++ = static_cast<float>(tile_sources_[i + 1].GetCount(color)) /
+              kNumTilesPerFactory;
+    }
+  }
+  *it++ = static_cast<float>(!starting_player_marker_claimed_);
+  for (int i = 0; i < num_players_; ++i) {
+    const PlayerBoard& board = player_boards_[(player + i) % num_players_];
+    *it++ = static_cast<float>(board.score);
+    for (int row = 0; row < kNumPatternLines; ++row) {
+      for (const TileColor& color : kRegularColors) {
+        *it++ = static_cast<float>(board.pattern_lines[row].color == color);
+      }
+      *it++ = static_cast<float>(board.pattern_lines[row].count) /
+              kPatternLineCapacities[row];
+    }
+    for (int row = 0; row < kWallSize; ++row) {
+      for (int col = 0; col < kWallSize; ++col) {
+        *it++ = static_cast<float>(board.WallHasTileAt(row, col));
+      }
+    }
+    for (int row = 0; row < kWallSize; ++row) {
+      *it++ = static_cast<float>(__builtin_popcountll(board.wall_rows[row])) /
+              kWallSize;
+    }
+    for (int col = 0; col < kWallSize; ++col) {
+      *it++ = static_cast<float>(__builtin_popcountll(board.wall_cols[col])) /
+              kWallSize;
+    }
+    *it++ = static_cast<float>(board.floor_line.size()) / kFloorCapacity;
+    *it++ = static_cast<float>(starting_player_marker_claimed_ &&
+                               starting_player_ == (player + i) % num_players_);
+  }
+  for (const TileColor& color : kRegularColors) {
+    *it++ = static_cast<float>(bag_.GetCount(color)) / kNumTilesPerColor;
+  }
+  // for (const TileColor& color : kRegularColors) {
+  //   *it++ = static_cast<float>(discard_.GetCount(color)) / kNumTilesPerColor;
+  // }
+}
+
+std::vector<double> AzulState::Rewards() const {
+  std::vector<double> rewards(num_players_, 0.0);
+  if (!IsTerminal()) return rewards;
+
+  std::vector<std::pair<int, int>> scores_and_rows(num_players_);
+  for (int i = 0; i < num_players_; ++i) {
+    scores_and_rows[i] = {player_boards_[i].score,
+                          player_boards_[i].NumCompletedRows()};
+  }
+
+  for (int i = 0; i < num_players_; ++i) {
+    for (int j = 0; j < num_players_; ++j) {
+      if (i == j) continue;
+      if (scores_and_rows[i] > scores_and_rows[j]) {
+        rewards[i] += 1.0;
+        rewards[j] += -1.0;
+      } else if (scores_and_rows[i] < scores_and_rows[j]) {
+        rewards[i] += -1.0;
+        rewards[j] += 1.0;
+      }
+    }
+  }
+  for (auto& reward : rewards) reward /= num_players_ - 1;
+
+  return rewards;
+}
+
 bool AzulState::IsChanceNode() const { return cur_player_ == kChancePlayerId; }
 
 bool AzulState::IsTerminal() const { return cur_player_ == kTerminalPlayerId; }
@@ -274,14 +377,14 @@ void AzulState::FillFactories() {
   for (const TileColor& color : kRegularColors) {
     tiles.insert(tiles.end(), bag_.GetCount(color), color);
   }
-  std::ranges::shuffle(tiles, rng_);
+  rng_.shuffle(tiles.begin(), tiles.end());
 
   if (tiles.size() < num_factories_ * kNumTilesPerFactory) {
     const auto bag_end = tiles.end();
     for (const TileColor& color : kRegularColors) {
       tiles.insert(tiles.end(), discard_.GetCount(color), color);
     }
-    std::shuffle(bag_end, tiles.end(), rng_);
+    rng_.shuffle(bag_end, tiles.end());
     discard_.Clear();
   }
 
